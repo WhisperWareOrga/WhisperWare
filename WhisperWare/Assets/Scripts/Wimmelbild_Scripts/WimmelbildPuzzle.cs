@@ -246,6 +246,15 @@ namespace WhisperWare.Wimmelbild
             draggedItem = picked;
             dragOffset = picked.transform.position - pickedPoint;
             touchDrag = touch;
+            if (picked.CurrentSlot != null)
+            {
+                picked.CurrentSlot.ClearItem();
+                picked.ClearSlot();
+            }
+
+            draggedItem = picked;
+            dragOffset = picked.transform.position - pickedPoint;
+            touchDrag = touch;
             picked.BeginDrag();
         }
 
@@ -271,36 +280,87 @@ namespace WhisperWare.Wimmelbild
 
         public bool TryPlace(WimmelbildItem item, WimmelbildSlot target)
         {
-            if (!ready || !isActiveAndEnabled || IsCompleted || item == null || item.IsPlaced || System.Array.IndexOf(items, item) < 0) return false;
-            int index = target == null ? -1 : slots.IndexOf(target);
-            string error = null;
-            if (index < 0) error = "Ziehe das Objekt auf einen nummerierten Zielplatz.";
-            else if (roundOrder[index] != item) error = "Dieses Objekt gehoert nicht auf Ziel " + (index + 1) + ".";
-            else if (roundEnforcesSequence && index != PlacedCount) error = "Zuerst Ziel " + (PlacedCount + 1) + " belegen.";
+            if (!ready || item == null || target == null)
+            {
+                item?.ReturnToStart();
+                return false;
+            }
 
-            if (error != null)
+            if (target.HasItem())
             {
                 item.ReturnToStart();
-                SetFeedback(error);
-                onWrongPlacement.Invoke();
                 return false;
             }
 
             item.Place(target);
-            PlacedCount++;
-            IsCompleted = PlacedCount == roundOrder.Count;
-            UpdateProgress();
-            // Zustand und Anzeige zuerst aktualisieren, dann externe Spielereignisse ausloesen.
-            onCorrectPlacement.Invoke();
-            if (IsCompleted) onPuzzleCompleted.Invoke();
+
+            target.SetItem(item);
+
             return true;
         }
 
+        public void ConfirmSolution()
+        {
+            int correctCount = 0;
+
+            for (int i = 0; i < slots.Count; i++)
+            {
+                WimmelbildSlot slot = slots[i];
+
+                if (!slot.HasItem())
+                    continue;
+
+                WimmelbildItem item = slot.CurrentItem;
+
+                bool correct = roundOrder[i] == item;
+
+                Debug.Log(
+                    $"Slot {i + 1} | Erwartet: {roundOrder[i].name} | Ist: {item.name} | Correct: {correct}");
+
+                if (correct)
+                {
+                    correctCount++;
+                }
+                else
+                {
+                    slot.ClearItem();
+
+                    item.ClearSlot();
+                    item.ReturnToStart();
+                }
+            }
+
+            PlacedCount = correctCount;
+
+            UpdateProgress();
+
+            if (correctCount == roundOrder.Count)
+            {
+                IsCompleted = true;
+
+                SetFeedback("Alle Symbole korrekt!");
+
+                onPuzzleCompleted.Invoke();
+            }
+            else
+            {
+                SetFeedback($"{correctCount} / {roundOrder.Count} korrekt");
+            }
+        }
         private void UpdateProgress()
         {
-            if (progressText != null) progressText.text = PlacedCount + " / " + roundOrder.Count + " gefunden";
+            if (progressText != null)
+                progressText.text =
+                    PlacedCount + " / " +
+                    roundOrder.Count +
+                    " korrekt";
+
             for (int i = 0; i < slots.Count; i++)
-                slots[i].SetState(roundOrder[i].IsPlaced, roundEnforcesSequence && i == PlacedCount && !IsCompleted);
+            {
+                slots[i].SetState(
+                    slots[i].HasItem(),
+                    false);
+            }
         }
 
         private void SetFeedback(string message)
