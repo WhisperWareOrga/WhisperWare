@@ -75,7 +75,6 @@ namespace WhisperWare.Wimmelbild
 
             if (largestSide > slot.ItemSize)
                 transform.localScale *= slot.ItemSize / largestSide;
-            // Auch Sprites mit einem seitlich gesetzten Pivot landen mittig im Ziel.
 
             transform.position += slot.transform.position - Renderer.bounds.center;
 
@@ -85,5 +84,4 @@ namespace WhisperWare.Wimmelbild
             AssignSlot(slot);
         }
     }
-}
 }
