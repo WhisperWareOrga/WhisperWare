@@ -52,29 +52,50 @@ public static class WimmelbildVerification
             Vector3 firstPosition = original[0].transform.position;
             Vector3 firstScale = original[0].transform.localScale;
             Check(puzzle.Slots.Count == original.Length && puzzle.PlacedCount == 0, "Zielanzahl entspricht der Liste");
-            Check(!puzzle.TryPlace(original[1], puzzle.Slots[1]) && puzzle.PlacedCount == 0, "Spaeteres Objekt wird zuerst abgewiesen");
-            Check(!puzzle.TryPlace(original[0], puzzle.Slots[1]), "Falsches Ziel wird abgewiesen");
+            Check(puzzle.TryPlace(original[1], puzzle.Slots[0]) && puzzle.TryPlace(original[0], puzzle.Slots[1]), "Vertauschte Symbole duerfen vorlaeufig abgelegt werden");
+            Check(puzzle.PlacedCount == 0 && !puzzle.IsCompleted, "Ablegen allein wertet die Symbole noch nicht aus");
+            puzzle.ConfirmSolution();
+            Check(!original[0].IsPlaced && !original[1].IsPlaced && original[0].transform.position == firstPosition, "Bestaetigen schickt vertauschte Symbole zurueck");
             original[0].transform.position = new Vector3(8f, 8f, 0f);
             Check(!puzzle.TryPlace(original[0], null) && original[0].transform.position == firstPosition, "Ablage ausserhalb der Ziele setzt Position zurueck");
             WimmelbildItem distractor = puzzle.GetComponentsInChildren<WimmelbildItem>().First(item => !original.Contains(item));
-            Check(!puzzle.TryPlace(distractor, puzzle.Slots[0]), "Ablenkungsobjekt wird abgewiesen");
+            Check(puzzle.TryPlace(distractor, puzzle.Slots[0]), "Ablenkungsobjekt bleibt bis zum Bestaetigen liegen");
+            puzzle.ConfirmSolution();
+            Check(!distractor.IsPlaced && puzzle.PlacedCount == 0, "Bestaetigen weist das Ablenkungsobjekt ab");
+            Check(puzzle.TryPlace(original[0], puzzle.Slots[0]) && puzzle.TryPlace(distractor, puzzle.Slots[1]), "Richtige und falsche Ablage koennen gemeinsam geprueft werden");
+            Vector3 correctPosition = original[0].transform.position;
+            puzzle.ConfirmSolution();
+            Check(original[0].IsPlaced && original[0].transform.position == correctPosition && !distractor.IsPlaced && puzzle.PlacedCount == 1, "Nur falsche Symbole gehen zurueck; das richtige bleibt unveraendert stehen");
+            puzzle.ResetPuzzle();
             for (int i = 0; i < original.Length; i++)
                 Check(puzzle.TryPlace(original[i], puzzle.Slots[i]), "Richtige Ablage " + (i + 1));
+            Check(!puzzle.IsCompleted && puzzle.PlacedCount == 0, "Auch eine vollstaendige Ablage muss bestaetigt werden");
+            puzzle.ConfirmSolution();
             Check(puzzle.IsCompleted && completionCount == 1, "Vollstaendige Loesung loest genau ein Abschlussereignis aus");
             Check(!puzzle.TryPlace(original[0], puzzle.Slots[0]) && completionCount == 1, "Bereits abgelegte Objekte zaehlen nicht erneut");
+            puzzle.ConfirmSolution();
+            Check(completionCount == 1, "Erneutes Bestaetigen loest keinen zweiten Abschluss aus");
             puzzle.ResetPuzzle();
             Check(!puzzle.IsCompleted && puzzle.PlacedCount == 0 && original[0].transform.position == firstPosition && original[0].transform.localScale == firstScale, "Neustart stellt Zustand, Position und Groesse wieder her");
 
             Configure(new[] { original.Last() }, true);
             puzzle.ResetPuzzle();
-            Check(puzzle.Slots.Count == 1 && puzzle.TryPlace(original.Last(), puzzle.Slots[0]) && puzzle.IsCompleted, "Ein einziges konfiguriertes Objekt funktioniert");
+            Check(puzzle.Slots.Count == 1 && puzzle.TryPlace(original.Last(), puzzle.Slots[0]) && !puzzle.IsCompleted, "Ein einzelnes Objekt wartet ebenfalls auf Bestaetigung");
+            puzzle.ConfirmSolution();
+            Check(puzzle.IsCompleted, "Ein einziges konfiguriertes Objekt funktioniert");
             Configure(new[] { original[1], original[0] }, true);
             puzzle.ResetPuzzle();
-            Check(puzzle.Slots.Count == 2 && !puzzle.TryPlace(original[0], puzzle.Slots[0]) && puzzle.TryPlace(original[1], puzzle.Slots[0]) && puzzle.TryPlace(original[0], puzzle.Slots[1]), "Verkleinerte und umsortierte Liste bestimmt die Loesung");
+            Check(puzzle.Slots.Count == 2 && puzzle.TryPlace(original[0], puzzle.Slots[0]), "Verkleinerte Liste nimmt eine vorlaeufige Ablage an");
+            puzzle.ConfirmSolution();
+            Check(!original[0].IsPlaced && puzzle.TryPlace(original[1], puzzle.Slots[0]) && puzzle.TryPlace(original[0], puzzle.Slots[1]), "Verkleinerte und umsortierte Liste bestimmt die Loesung");
+            puzzle.ConfirmSolution();
+            Check(puzzle.IsCompleted, "Umsortierte Loesung wird erst beim Bestaetigen abgeschlossen");
             Configure(original, false);
             puzzle.ResetPuzzle();
             for (int i = original.Length - 1; i >= 0; i--)
                 Check(puzzle.TryPlace(original[i], puzzle.Slots[i]), "Freie zeitliche Reihenfolge: Ziel " + (i + 1));
+            Check(!puzzle.IsCompleted, "Freie Reihenfolge wartet ebenfalls auf Bestaetigung");
+            puzzle.ConfirmSolution();
             Check(puzzle.IsCompleted, "Freie Reihenfolge endet ebenfalls erfolgreich");
 
             WimmelbildItem[] expanded = puzzle.GetComponentsInChildren<WimmelbildItem>().Take(8).ToArray();
@@ -109,7 +130,9 @@ public static class WimmelbildVerification
             InputSystem.QueueStateEvent(Mouse.current, new MouseState { position = destination });
             InputSystem.Update();
             typeof(WimmelbildPuzzle).GetMethod("Update", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(puzzle, null);
-            bool fastDragWorked = original[0].IsPlaced && puzzle.PlacedCount == 1;
+            bool fastDragWorked = original[0].IsPlaced && puzzle.PlacedCount == 0;
+            puzzle.ConfirmSolution();
+            fastDragWorked &= original[0].IsPlaced && puzzle.PlacedCount == 1;
             InputSystem.QueueStateEvent(Mouse.current, new MouseState { position = savedMousePosition });
             InputSystem.Update();
             Check(fastDragWorked, "Schnelles Ziehen innerhalb eines Frames behaelt die urspruengliche Klickposition");

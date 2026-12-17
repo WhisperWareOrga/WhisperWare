@@ -4,6 +4,7 @@ using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
+using UnityEngine.UI;
 
 namespace WhisperWare.Wimmelbild
 {
@@ -37,6 +38,8 @@ namespace WhisperWare.Wimmelbild
 
         [SerializeField, HideInInspector] private List<WimmelbildSlot> slots = new List<WimmelbildSlot>();
         private readonly List<WimmelbildItem> roundOrder = new List<WimmelbildItem>();
+        private readonly Dictionary<WimmelbildSlot, WimmelbildItem> slotItems = new Dictionary<WimmelbildSlot, WimmelbildItem>();
+        private readonly HashSet<WimmelbildItem> confirmedItems = new HashSet<WimmelbildItem>();
         private WimmelbildItem[] items = new WimmelbildItem[0];
         private WimmelbildItem draggedItem;
         private Vector3 dragOffset;
@@ -55,7 +58,39 @@ namespace WhisperWare.Wimmelbild
         public IReadOnlyList<WimmelbildSlot> Slots => slots;
         public IReadOnlyList<WimmelbildItem> SolutionOrder => solutionOrder;
 
-        private void Start() => ResetPuzzle();
+        private void Start()
+        {
+            BindConfirmationButton();
+            ResetPuzzle();
+        }
+
+        private void BindConfirmationButton()
+        {
+            foreach (Button button in GetComponentsInChildren<Button>(true))
+            {
+                TMP_Text label = button.GetComponentInChildren<TMP_Text>(true);
+                if (button.name != "Best\u00e4tigen" && label?.text?.Trim() != "Best\u00e4tigen") continue;
+
+                bool hasConfirmation = false;
+                for (int i = 0; i < button.onClick.GetPersistentEventCount(); i++)
+                {
+                    if (button.onClick.GetPersistentTarget(i) != this) continue;
+                    string method = button.onClick.GetPersistentMethodName(i);
+                    // Die falsche Neustart-Verknuepfung nur zur Laufzeit deaktivieren.
+                    if (method == nameof(ResetPuzzle))
+                        button.onClick.SetPersistentListenerState(i, UnityEventCallState.Off);
+                    else if (method == nameof(ConfirmSolution) &&
+                             button.onClick.GetPersistentListenerState(i) != UnityEventCallState.Off)
+                        hasConfirmation = true;
+                }
+
+                if (!hasConfirmation)
+                {
+                    button.onClick.RemoveListener(ConfirmSolution);
+                    button.onClick.AddListener(ConfirmSolution);
+                }
+            }
+        }
 
         private void OnEnable()
         {
@@ -168,6 +203,8 @@ namespace WhisperWare.Wimmelbild
 
         private void ClearSlots()
         {
+            slotItems.Clear();
+            confirmedItems.Clear();
             foreach (WimmelbildSlot slot in slots)
             {
                 if (slot == null) continue;
@@ -280,6 +317,7 @@ namespace WhisperWare.Wimmelbild
 
         public bool TryPlace(WimmelbildItem item, WimmelbildSlot target)
         {
+<<<<<<< Updated upstream
             if (!ready || item == null || target == null)
             {
                 item?.ReturnToStart();
@@ -289,23 +327,46 @@ namespace WhisperWare.Wimmelbild
             if (target.HasItem())
             {
                 item.ReturnToStart();
+=======
+            if (!ready || !isActiveAndEnabled || IsCompleted || item == null || item.IsPlaced || System.Array.IndexOf(items, item) < 0) return false;
+            int index = target == null ? -1 : slots.IndexOf(target);
+            if (index < 0 || slotItems.ContainsKey(target))
+            {
+                item.ReturnToStart();
+                SetFeedback(index < 0 ? "Ziehe das Objekt auf einen nummerierten Zielplatz." : "Dieser Zielplatz ist bereits belegt.");
+>>>>>>> Stashed changes
                 return false;
             }
 
+            // Zunaechst nur ablegen. Richtig/falsch wird erst beim Bestaetigen geprueft.
             item.Place(target);
+<<<<<<< Updated upstream
 
             target.SetItem(item);
 
+=======
+            slotItems.Add(target, item);
+            SetFeedback("Klicke auf Bestaetigen, um die Symbole zu pruefen.");
+>>>>>>> Stashed changes
             return true;
         }
 
         public void ConfirmSolution()
         {
+<<<<<<< Updated upstream
             int correctCount = 0;
+=======
+            if (!ready || !isActiveAndEnabled || IsCompleted) return;
+            CancelDrag();
+            int correctCount = 0;
+            int newlyCorrect = 0;
+            int wrongCount = 0;
+>>>>>>> Stashed changes
 
             for (int i = 0; i < slots.Count; i++)
             {
                 WimmelbildSlot slot = slots[i];
+<<<<<<< Updated upstream
 
                 if (!slot.HasItem())
                     continue;
@@ -327,10 +388,25 @@ namespace WhisperWare.Wimmelbild
 
                     item.ClearSlot();
                     item.ReturnToStart();
+=======
+                if (!slotItems.TryGetValue(slot, out WimmelbildItem item)) continue;
+                if (item != null && roundOrder[i] == item)
+                {
+                    correctCount++;
+                    if (confirmedItems.Add(item)) newlyCorrect++;
+                }
+                else
+                {
+                    slotItems.Remove(slot);
+                    confirmedItems.Remove(item);
+                    if (item != null) item.ReturnToStart();
+                    wrongCount++;
+>>>>>>> Stashed changes
                 }
             }
 
             PlacedCount = correctCount;
+<<<<<<< Updated upstream
 
             UpdateProgress();
 
@@ -360,6 +436,26 @@ namespace WhisperWare.Wimmelbild
                 slots[i].SetState(
                     slots[i].HasItem(),
                     false);
+=======
+            IsCompleted = correctCount == roundOrder.Count;
+            UpdateProgress();
+            SetFeedback(IsCompleted ? "Alle Symbole korrekt!" : correctCount + " / " + roundOrder.Count + " korrekt");
+
+            // Zuerst den vollstaendigen Pruefzustand setzen, dann Spielereignisse ausloesen.
+            for (int i = 0; i < newlyCorrect; i++) onCorrectPlacement.Invoke();
+            for (int i = 0; i < wrongCount; i++) onWrongPlacement.Invoke();
+            if (IsCompleted) onPuzzleCompleted.Invoke();
+        }
+
+        private void UpdateProgress()
+        {
+            if (progressText != null) progressText.text = PlacedCount + " / " + roundOrder.Count + " korrekt";
+            int nextIndex = slots.FindIndex(slot => !slotItems.ContainsKey(slot));
+            for (int i = 0; i < slots.Count; i++)
+            {
+                bool confirmed = slotItems.TryGetValue(slots[i], out WimmelbildItem item) && confirmedItems.Contains(item);
+                slots[i].SetState(confirmed, roundEnforcesSequence && i == nextIndex && !IsCompleted);
+>>>>>>> Stashed changes
             }
         }
 
